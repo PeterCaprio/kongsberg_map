@@ -23,7 +23,7 @@ from importlib import import_module
 C = import_module('00_config'); import map_qa
 
 DPI = int(sys.argv[1]) if len(sys.argv) > 1 and sys.argv[1].isdigit() else 80
-SECTION = '--no-section' not in sys.argv
+SECTION = '--section' in sys.argv     # true-scale mine section (off by default)
 OUT = 'output'; os.makedirs(OUT, exist_ok=True)
 
 # ---------------------------------------------------------------- fonts & palette
@@ -227,7 +227,10 @@ TRANS = {
     'Haus Sachsen gruve': 'House of Saxony',
     'Gott allein die Ehre': 'Glory to God Alone',
     'Segen Gottes grube': "God's Blessing",
+    'Mildigkeit Gottes gruve': "God's Mercy",
+    'Bestandige Liebe gruve': 'Steadfast Love',
 }
+PEAK_TRANS = {'Gyldenløvefjell': 'Golden Lion Mountain'}
 T1 = ['Kongens gruve', 'Gottes Hülfe in der Noth']
 T2 = ['Armen gruve', 'Samuel gruve', 'Haus Sachsen gruve', 'Christian VII stoll', 'Fredriks stoll',
       'Underbergstollen', 'Gott allein die Ehre', 'Segen Gottes grube', 'Kronprinsens gruve',
@@ -271,7 +274,9 @@ def reserve_pt(x, y, r_pt):
     X, Y = ax.transData.transform((x, y)); r = r_pt * PX
     placed.append(Bbox([[X - r, Y - r], [X + r, Y + r]]))
 for _, r in mines.iterrows(): reserve_pt(r.x, r.y, MSZ[r['kind']] * 0.42)
-KEEPOUT = []   # extra boxes reserved later (title cartouche etc.)
+# reserve the scale/compass box (lower left) before any label is placed
+BOX = (C.X0 + 260, C.Y0 + 260, 3300, 900)
+placed.append(Bbox([ax.transData.transform((BOX[0] - 60, BOX[1] - 60)), ax.transData.transform((BOX[0] + BOX[2] + 60, BOX[1] + BOX[3] + 60))]))
 
 CANDS = [(1, 0, 'left', 'center'), (-1, 0, 'right', 'center'), (0, 1, 'center', 'bottom'), (0, -1, 'center', 'top'),
          (.75, .75, 'left', 'bottom'), (-.75, .75, 'right', 'bottom'), (.75, -.75, 'left', 'top'), (-.75, -.75, 'right', 'top')]
@@ -360,7 +365,7 @@ def _leader_place(x, y, text, size, font, color, sub, sub_size, sub_font, z, w, 
 # ---------------------------------------------------------------- 1. subject: mines
 for _, r in mines.iterrows():
     t = r['tier']; nm = r['name']
-    sub = TRANS.get(nm) if t <= 2 else None
+    sub = TRANS.get(nm)
     place(r.x, r.y, nm, SIZE[t], FONT[t], ACC_D if t <= 2 else ACC, gap_pt=MSZ[r['kind']] * 0.55 + 1.5,
           sub=f'({sub})' if sub else None, sub_size=SIZE[t] * 0.78, sub_font=COR_IM, w=1.7,
           leader=t <= 3, sym_pt=MSZ[r['kind']] * 0.5, far=t >= 3)
@@ -500,7 +505,8 @@ for pname, t in PEAKS:
     if r is None: continue
     x, y, z = summit(r.geometry.x, r.geometry.y, 260 if t == 1 else 160)
     reserve_pt(x, y, 3.2)
-    arts = place(x, y, pname, PK[t], COR_SB, PEAK_T, gap_pt=4.6, sub=f'{z:,.0f} m'.replace(',', ' '), sub_size=PK[t] * 0.82,
+    zt = f'{z:,.0f} m'.replace(',', ' ')
+    arts = place(x, y, pname, PK[t], COR_SB, PEAK_T, gap_pt=4.6, sub=(f'({PEAK_TRANS[pname]})  {zt}' if pname in PEAK_TRANS else zt), sub_size=PK[t] * 0.82,
           sub_font=COR_IM, cands=CANDS[:2] + CANDS[4:])
     if arts: ax.plot([x], [y], marker='^', ms=6.5 if t == 1 else 4.6, color=PEAK_S, mec=HALO, mew=0.5, zorder=9)
     else: placed.pop()
@@ -563,7 +569,7 @@ for lat in np.arange(59.60, 59.73, 1 / 60 * 2):
             fig.text(fxp, fyp, ddm(lat, 'N'), fontproperties=COR_M, fontsize=8.5, color=INK2, ha=ha, va='center', rotation=90)
 
 # scale + compass box, lower left of map face
-bx0, by0, bw, bh = C.X0 + 260, C.Y0 + 260, 3300, 900
+bx0, by0, bw, bh = BOX
 ax.add_patch(Rectangle((bx0, by0), bw, bh, fc=HALO, ec=INK, lw=0.9, alpha=0.93, zorder=22))
 ax.add_patch(Rectangle((bx0 + 45, by0 + 45), bw - 90, bh - 90, fill=False, ec=INK, lw=0.35, zorder=22))
 sx = bx0 + 300; syk = by0 + 540
@@ -576,12 +582,18 @@ for i in range(2):
     ax.add_patch(Rectangle((sx + i * mi / 2, sym), mi / 2, 55, fc=INK if i % 2 == 0 else HALO, ec=INK, lw=0.5, zorder=23))
 for i, lab in enumerate(['0', '½', '1 mi']):
     ax.text(sx + i * mi / 2, sym - 40, lab, fontproperties=COR_M, fontsize=7.5, color=INK, ha='center', va='top', zorder=23)
-ax.text(sx + 2300, syk + 30, '1 : 21 600', fontproperties=COR_IM, fontsize=8, color=INK2, ha='left', va='center', zorder=23)
-# compass
-cx, cy, cr = bx0 + bw - 330, by0 + bh / 2, 300
-ax.add_patch(MPoly([[cx, cy + cr], [cx + 70, cy], [cx, cy - cr * 0.55], [cx - 70, cy]], closed=True, fc=INK, ec=INK, lw=0.4, zorder=23))
-ax.add_patch(MPoly([[cx, cy + cr], [cx + 70, cy], [cx, cy]], closed=True, fc=HALO, ec=INK, lw=0.4, zorder=23.1))
-ax.text(cx, cy + cr + 30, 'N', fontproperties=CIN_SB, fontsize=8, color=INK, ha='center', va='bottom', zorder=23)
+SCALE = round((C.X1 - C.X0) / (MW * 0.0254), -2)
+ax.text(sx + 1609 + 160, sym + 28, f"1 : {SCALE:,.0f}".replace(',', ' '), fontproperties=COR_IM, fontsize=8, color=INK2,
+        ha='left', va='center', zorder=23)
+# compass: its own compartment at the right end of the box, needle centred in it
+cw = 640; cl = bx0 + bw - 45 - cw
+ax.plot([cl, cl], [by0 + 45, by0 + bh - 45], color=INK, lw=0.35, zorder=23)
+cx = cl + cw / 2; top, bot, hw = by0 + bh / 2 + 175, by0 + bh / 2 - 300, 78
+waist = (top + bot) / 2 - 40
+ax.add_patch(MPoly([[cx, top], [cx + hw, waist], [cx, bot], [cx - hw, waist]], closed=True, fc=HALO, ec=INK, lw=0.5, zorder=23))
+ax.add_patch(MPoly([[cx, top], [cx + hw, waist], [cx, waist + 30], [cx, top]], closed=True, fc=INK, ec=INK, lw=0.4, zorder=23.1))
+ax.add_patch(MPoly([[cx, top], [cx - hw, waist], [cx, waist + 30]], closed=True, fc=INK2, ec=INK, lw=0.4, zorder=23.1))
+ax.text(cx, top + 35, 'N', fontproperties=CIN_SB, fontsize=8.5, color=INK, ha='center', va='bottom', zorder=23)
 placed.append(Bbox([ax.transData.transform((bx0, by0)), ax.transData.transform((bx0 + bw, by0 + bh))]))
 
 # ---------------------------------------------------------------- title block (top)
@@ -612,7 +624,7 @@ if SECTION:
              fonts=dict(CIN_SB=CIN_SB, COR_M=COR_M, COR_SB=COR_SB, COR_IM=COR_IM, COR_ISB=COR_ISB, SYM=SYM),
              pal=dict(INK=INK, INK2=INK2, ACC=ACC, ACC_D=ACC_D, HALO=HALO, PAPER=PAPER, WATER_T=WATER_T))
 import importlib; leg = importlib.import_module('07_legend')
-leg.draw(fig, dict(SW=SW, SH=SH, x=MX + 12.25, y=BAND_Y, w=MW - 12.25, h=BAND_TOP - BAND_Y), HAB,
+leg.draw(fig, dict(SW=SW, SH=SH, x=MX + (12.25 if SECTION else 0), y=BAND_Y, w=MW - (12.25 if SECTION else 0), h=BAND_TOP - BAND_Y), HAB,
          fonts=dict(CIN_SB=CIN_SB, CIN_M=CIN_M, COR_M=COR_M, COR_SB=COR_SB, COR_B=COR_B, COR_IM=COR_IM, COR_ISB=COR_ISB, SYM=SYM),
          pal=dict(INK=INK, INK2=INK2, ACC=ACC, ACC_D=ACC_D, HALO=HALO, PAPER=PAPER, WATER_L=WATER_L, WATER_T=WATER_T, ROAD=ROAD, PEAK_S=PEAK_S))
 
@@ -620,7 +632,7 @@ leg.draw(fig, dict(SW=SW, SH=SH, x=MX + 12.25, y=BAND_Y, w=MW - 12.25, h=BAND_TO
 SRC = [('Terrain:', 'Kartverket, Nasjonal høydemodell (NHM) lidar DTM & DOM, 2 m. Canopy height = DOM − DTM.  '),
        ('Habitat:', 'NIBIO SR16 Skogressurskart, tree species (16 m); Kartverket N50 Kartdata arealdekke; young forest from lidar canopy < ~3 m.  '),
        ('Mines:', 'NGU Mineralressurser (malmregistrering & malmprovins, silver), fact sheets for depths and dates.  '),
-       ('Names, roads, water, buildings:', 'Kartverket SSR Stedsnavn, N50 Kartdata; Matrikkelen bygningspunkt (incl. SEFRAK flag).')]
+       ('Names, roads, water, buildings:', 'Kartverket SSR Stedsnavn, N50 Kartdata; Matrikkelen bygningspunkt (incl. pre-1900 building flag).')]
 from matplotlib.offsetbox import TextArea, HPacker, VPacker, AnnotationBbox
 def run(lead, body):
     return HPacker(children=[TextArea(lead + ' ', textprops=dict(fontproperties=COR_B, fontsize=8.2, color=INK)),
@@ -629,7 +641,7 @@ line1 = HPacker(children=[run(*SRC[0]), run(*SRC[1])], pad=0, sep=2)
 line2 = HPacker(children=[run(*SRC[2]), run(*SRC[3])], pad=0, sep=2)
 vp = VPacker(children=[line1, line2], pad=0, sep=3, align='left')
 fig.add_artist(AnnotationBbox(vp, (fx(MX), fy(1.13)), xycoords='figure fraction', box_alignment=(0, 1), frameon=False))
-fig.text(fx(MX + MW), fy(0.72), 'Projection: ETRS89 / UTM zone 32N  ·  hillshade az 315°, multidirectional  ·  Map by Peter Caprio  ·  Generated with Claude Code',
+fig.text(fx(MX + MW), fy(0.72), 'Projection: ETRS89 / UTM zone 32N  ·  hillshade az 315°, multidirectional  ·  Map by Peter Caprio  ·  Built with Claude Code for Devin “Sporty” Repka',
          fontproperties=COR_IM, fontsize=8.2, color=INK2, ha='right', va='bottom')
 
 # ---------------------------------------------------------------- QA + save
